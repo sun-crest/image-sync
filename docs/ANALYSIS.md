@@ -147,9 +147,9 @@ ghco.io/xxx/mysql:9.7.4
 
 ### 5.2 实现
 
-- 配置：[config.env](config.env) — **非敏感配置单一来源**（ACR_REGISTRY / ACR_NAMESPACE），tool.sh 与 workflow 共同 `source`；敏感凭证只在 GitHub Secrets 与本地 docker login，仓库内零凭证
-- 同步引擎：[.github/workflows/sync-image.yaml](.github/workflows/sync-image.yaml) — `skopeo copy -a --retry-times 3` 逐条执行，内联解析函数（与 tool.sh 规则一致，两处独立实现、注释互相指向）；多源登录、手动触发（custom_src 留空 = 全量清单）
-- 本地工具：[tool.sh](tool.sh) — `sync` / `pull` 双命令；`pull` 缺货时自动 `gh workflow run` 触发同步并 `gh run watch` 等待，再拉取还原；`docker manifest inspect` 做 ACR 存在性检查
+- 配置：[config.env](../config.env) — **非敏感配置单一来源**（ACR_REGISTRY / ACR_NAMESPACE），tool.sh 与 workflow 共同 `source`；敏感凭证只在 GitHub Secrets 与本地 docker login，仓库内零凭证
+- 同步引擎：[.github/workflows/sync-image.yaml](../.github/workflows/sync-image.yaml) — `skopeo copy -a --retry-times 3` 逐条执行，内联解析函数（与 tool.sh 规则一致，两处独立实现、注释互相指向）；多源登录、手动触发（custom_src 留空 = 全量清单）
+- 本地工具：[tool.sh](../tool.sh) — `sync` / `pull` 双命令；`pull` 缺货时自动 `gh workflow run` 触发同步并 `gh run watch` 等待，再拉取还原；`docker manifest inspect` 做 ACR 存在性检查
 
 ### 5.3 相对现有方案的增益
 

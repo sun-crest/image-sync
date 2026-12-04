@@ -16,7 +16,7 @@ docker pull / docker run <原镜像名>
 
 - **多源多架构**：任意 registry、`skopeo copy -a` 完整保留 manifest list（amd64 + arm64）
 - **清单即代码**：镜像清单集中在 [images.txt](images.txt)，每行一个源镜像标识，目标地址自动推导
-- **应急快路径**：`--arch` 单架构同步推**影子 tag**，主 tag 永远全架构保真（详见 [ANALYSIS.md §5.5](ANALYSIS.md)）
+- **应急快路径**：`--arch` 单架构同步推**影子 tag**，主 tag 永远全架构保真（详见 [ANALYSIS.md §5.5](docs/ANALYSIS.md)）
 - **自动还原**：本地拉取后自动打回原镜像 tag（`docker tag` 还原，内容 digest 一致）
 - **幂等增量**：已同步的层自动跳过，重复同步近乎零成本
 - **配置单一来源**：非敏感配置集中 [config.env](config.env)，工具与 CI 共读
@@ -111,5 +111,5 @@ ghco.io/xxx/mysql:9.7.4      # 显式 registry
 
 ## 文档索引
 
-- [ANALYSIS.md](ANALYSIS.md) — 方案设计与定稿决策（命名规范 §4.4、架构策略 §5.5、增量方案 §5.4 待定）
-- [PRD.md](PRD.md) — 需求规格与验收标准
+- [ANALYSIS.md](docs/ANALYSIS.md) — 方案设计与定稿决策（命名规范 §4.4、架构策略 §5.5、增量方案 §5.4 待定）
+- [PRD.md](docs/PRD.md) — 需求规格与验收标准

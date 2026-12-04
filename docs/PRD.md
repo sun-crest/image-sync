@@ -6,7 +6,7 @@
 | 版本 | v0.2（草案） |
 | 日期 | 2026-12-04 |
 | 状态 | 需求评审中 |
-| 关联文档 | [ANALYSIS.md](ANALYSIS.md)（技术方案分析）、[sync-image.yaml](.github/workflows/sync-image.yaml)（当前实现） |
+| 关联文档 | [ANALYSIS.md](ANALYSIS.md)（技术方案分析）、[sync-image.yaml](../.github/workflows/sync-image.yaml)（当前实现） |
 
 ---
 

@@ -20,9 +20,16 @@ if [ ! -f "$CONF" ]; then
   echo "缺少配置文件: $CONF（仓库中应包含 config.env 模板）" >&2
   exit 1
 fi
+# 命令行环境变量优先于 config.env（支持临时开关，如 PULL_PRUNE_ACR=1）
+# 注意: 必须先记录再 source（source 会用 config.env 的值覆盖同名变量）
+_PULL_PRUNE_ACR_CLI="${PULL_PRUNE_ACR:-}"
 set -a; source "$CONF"; set +a
 : "${ACR_REGISTRY:?config.env 中缺少 ACR_REGISTRY}"
 : "${ACR_NAMESPACE:?config.env 中缺少 ACR_NAMESPACE}"
+if [ -n "$_PULL_PRUNE_ACR_CLI" ]; then
+  PULL_PRUNE_ACR="$_PULL_PRUNE_ACR_CLI"
+  export PULL_PRUNE_ACR
+fi
 
 LIST="$(cd "$(dirname "$0")" && pwd)/images.txt"
 
@@ -110,6 +117,10 @@ cmd_pull() {
     docker pull "$ACR_IMAGE"
     docker tag "$ACR_IMAGE" "$ref"
     echo "==> 已还原: $ref"
+    if [ "${PULL_PRUNE_ACR:-0}" = "1" ]; then
+      docker rmi "$ACR_IMAGE" >/dev/null
+      echo "==> PULL_PRUNE_ACR=1: 已移除 ACR 标签（层被 $ref 引用，无损）"
+    fi
   done < <(resolve_refs "$@")
 }
 

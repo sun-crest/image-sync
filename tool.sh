@@ -54,21 +54,53 @@ resolve_refs() { # 参数优先，否则读清单
   if [ $# -gt 0 ]; then printf '%s\n' "$@"; else cat "$LIST"; fi
 }
 
+# 触发一次 workflow run，返回新 run 的 ID（轮询 run list 直到新任务出现）
+# 传空串 = 不带 custom_src（跑 images.txt 全量）
+trigger_run() {
+  local ref="$1" before id i
+  before="$(gh run list --workflow=sync-image.yaml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+  if [ -n "$ref" ]; then
+    gh workflow run sync-image.yaml -f custom_src="$ref"
+  else
+    gh workflow run sync-image.yaml
+  fi
+  id=""
+  for i in $(seq 1 30); do
+    id="$(gh run list --workflow=sync-image.yaml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+    [ -n "$id" ] && [ "$id" != "$before" ] && break
+    sleep 2
+  done
+  if [ -z "$id" ] || [ "$id" = "$before" ]; then
+    echo "触发后未在 run 列表中发现新任务（可用: gh run list --workflow=sync-image.yaml）" >&2
+    return 1
+  fi
+  echo "$id"
+}
+
 cmd_sync() {
-  local ref
-  while read -r ref; do
-    [[ -z "$ref" || "$ref" == \#* ]] && continue
-    if parse_ref "$ref"; then
-      echo "==> 触发同步: $ref → $ACR_IMAGE"
-      gh workflow run sync-image.yaml -f custom_src="$ref"
-    fi
-  done < <(resolve_refs "$@")
-  echo "==> 等待 GitHub Actions 完成..."
-  gh run watch --exit-status
+  local ref id
+  local -a ids=()
+  if [ $# -eq 0 ]; then
+    # 无参: 一个 run 处理 images.txt 全量
+    echo "==> 触发清单全量同步..."
+    id="$(trigger_run "")" && ids+=("$id") || true
+  else
+    while read -r ref; do
+      [[ -z "$ref" || "$ref" == \#* ]] && continue
+      if parse_ref "$ref"; then
+        echo "==> 触发同步: $ref → $ACR_IMAGE"
+        id="$(trigger_run "$ref")" && ids+=("$id") || echo "跳过 $ref" >&2
+      fi
+    done < <(resolve_refs "$@")
+  fi
+  for id in "${ids[@]}"; do
+    echo "==> 等待 run $id 完成..."
+    gh run watch "$id" --exit-status || return 1
+  done
 }
 
 cmd_pull() {
-  local ref
+  local ref id
   while read -r ref; do
     [[ -z "$ref" || "$ref" == \#* ]] && continue
     if ! parse_ref "$ref"; then continue; fi
@@ -76,8 +108,8 @@ cmd_pull() {
       echo "==> ACR 已有: $ACR_IMAGE，直接拉取"
     else
       echo "==> ACR 缺少 $ref，先触发同步..."
-      gh workflow run sync-image.yaml -f custom_src="$ref"
-      gh run watch --exit-status || { echo "同步失败，跳过 $ref" >&2; continue; }
+      id="$(trigger_run "$ref")" || { echo "同步触发失败，跳过 $ref" >&2; continue; }
+      gh run watch "$id" --exit-status || { echo "同步失败，跳过 $ref" >&2; continue; }
     fi
     docker pull "$ACR_IMAGE"
     docker tag "$ACR_IMAGE" "$ref"

@@ -58,7 +58,7 @@ docker pull / docker run <原镜像名>
 ```bash
 # 同步：默认全架构 → 主 tag
 ./tool.sh sync mysql:9.7.4.1             # 单个
-./tool.sh sync                           # images.txt 全部
+./tool.sh sync                           # 全部（以本地 images.txt 为准，编辑即生效：注释、增删镜像后直接同步）
 
 # 应急：只同步 amd64 → 影子 tag（<主tag>-amd64），不碰主 tag
 ./tool.sh sync --arch amd64 mysql:9.7.4.1
@@ -70,7 +70,7 @@ docker pull / docker run <原镜像名>
 ./tool.sh pull                           # 全部清单
 ```
 
-也可在 Actions 页面手动触发：`custom_src` 填镜像标识（留空跑清单全量），`custom_arch` 填架构走应急影子 tag。
+也可在 Actions 页面手动触发：`custom_src` 填镜像标识或完整清单（多行），留空则同步仓库默认分支的 images.txt；`custom_arch` 填架构走应急影子 tag。
 
 ### 清单格式
 

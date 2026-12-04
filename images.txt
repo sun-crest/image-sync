@@ -11,8 +11,10 @@
 #
 # 操作: ./tool.sh sync [镜像...]   同步到 ACR（GitHub Actions 执行，本地无需拉源）
 #      ./tool.sh pull [镜像...]   从 ACR 拉取并还原原名称（缺货时先自动同步再拉取）
-mysql:9.7.4.1
-mysql:9.7.4.1-oraclelinux9
-elestio/mysql:9.7.4.1
-cimg/mysql:9.7.4
+#mysql:9.7.4.1
+#mysql:9.7.4.1-oraclelinux9
+#elestio/mysql:9.7.4.1
+#cimg/mysql:9.7.4
 # ghco.io/xxx/mysql:9.7.4
+nginx:1.30.8
+hello-world:latest

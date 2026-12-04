@@ -1,0 +1,16 @@
+# 镜像清单草稿（仅供参考）
+#
+# ⚠️ 注意：GitHub Actions 的 with 参数无法读取文件，
+# 实际生效的清单在 .github/workflows/sync-image.yaml 的 "内置清单" 里。
+# 改完本文件后，记得同步修改 workflow 中的 sync: 块。
+#
+# sync 模式（整仓库全部 tag）：格式 <源仓库> <目标命名空间>
+#   nginx my-namespace        → my-namespace/nginx 的所有 tag
+#   redis  my-namespace       → my-namespace/redis 的所有 tag
+#
+# copy 模式（单个 tag，可改名）：格式 <源镜像> <目标镜像:tag>
+#   nginx:1.27 my-namespace/nginx:1.27
+#
+# 目标仓库需要先在阿里云控制台手动创建（个人版不支持 push 自动建仓库）。
+nginx my-namespace
+redis my-namespace

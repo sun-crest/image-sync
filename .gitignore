@@ -1,0 +1,12 @@
+# 本地密钥/敏感文件（防止误提交）
+.env
+*.pem
+*.key
+
+# 日志
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.swp

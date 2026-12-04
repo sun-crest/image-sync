@@ -1,0 +1,88 @@
+name: Sync Docker Images to Aliyun ACR
+
+# ══════════════════════════════════════════════════════════════════
+# 方案说明：GitHub Actions 的 with 参数无法读取仓库文件/环境变量，
+# 所以定时同步的清单直接写在本 workflow 里（下方 "内置清单"），
+# images.txt 仅作为草稿参考；workflow_dispatch 手动输入即时生效。
+#
+# 使用步骤：
+#   仓库必须是 GitHub 仓库（推上去的默认分支），并配置 Secrets：
+#     - ACR_USERNAME : 阿里云账号名或 RAM 用户名
+#     - ACR_PASSWORD : ACR Registry 登录密码（控制台独立设置的密码）
+#     - DH_USER / DH_PASSWORD : （可选）Docker Hub 账号，提升拉取限流额度
+#   然后修改两处配置：DESTINATION_REGISTRY / DESTINATION_NAMESPACE
+#   最后手动触发（Run workflow）验证，或等每日定时任务。
+#
+# ⚠️ 注意：ACR 个人版不允许 push 时自动创建仓库，
+#   目标仓库（如 my-namespace/nginx）必须先到阿里云控制台手动创建。
+# ══════════════════════════════════════════════════════════════════
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repo:
+        description: '手动同步单个仓库的【全部 tag】，例如 nginx（留空则跑内置清单）'
+        required: false
+        type: string
+      destination_namespace:
+        description: '配合 source_repo 的目标命名空间（例如 my-namespace）'
+        required: false
+        type: string
+      copy_src:
+        description: '（可选）手动复制单个 tag，例如 docker.io/library/nginx:1.27'
+        required: false
+        type: string
+      copy_dst:
+        description: '（可选）配合 copy_src 的目标仓库:tag，例如 my-namespace/nginx:1.27'
+        required: false
+        type: string
+  schedule:
+    - cron: '30 3 * * *' # 每天 03:30 UTC（国内 11:30 / 夏令时后 10:30）。注意：schedule 只在默认分支生效
+
+run-name: Sync images (manual: ${{ inputs.source_repo }}${{ inputs.copy_src }})
+
+concurrency:
+  group: image-sync
+  cancel-in-progress: false # 避免定时任务与手动任务重叠
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # 默认 6h 上限内按需收紧；大镜像同步慢可以调大
+    steps:
+      # ── 模式一：定时任务 + “只跑内置清单”的手动触发 ──────────────
+      - name: 按内置清单同步（多行，每行: 源仓库 目标命名空间）
+        if: ${{ inputs.source_repo == '' && inputs.copy_src == '' }}
+        uses: ikrong/docker-sync-action@main # 建议在 Settings 开启 Dependabot 或 fork 后 pin 到具体 commit
+        with:
+          source: docker.io
+          source-credential: ${{ secrets.DH_USER }}:${{ secrets.DH_PASSWORD }} # 空则匿名（注意 Docker Hub 限流）
+          destination: registry.cn-hangzhou.aliyuncs.com # ← 改成你的 ACR 地域
+          destination-credential: ${{ secrets.ACR_USERNAME }}:${{ secrets.ACR_PASSWORD }}
+          # 每行: <源仓库> <目标命名空间>，会同步该仓库的全部 tag（多架构原样保留）
+          # 例：nginx my-namespace → my-namespace/nginx 的所有 tag
+          sync: |
+            nginx my-namespace          # ← 改成你的命名空间
+            redis my-namespace
+
+      # ── 模式二：手动输入一个仓库，同步全部 tag ────────────────────
+      - name: 手动同步单个仓库全部 tag
+        if: ${{ inputs.source_repo != '' }}
+        uses: ikrong/docker-sync-action@main
+        with:
+          source: docker.io
+          source-credential: ${{ secrets.DH_USER }}:${{ secrets.DH_PASSWORD }}
+          destination: registry.cn-hangzhou.aliyuncs.com
+          destination-credential: ${{ secrets.ACR_USERNAME }}:${{ secrets.ACR_PASSWORD }}
+          sync: ${{ inputs.source_repo }} ${{ inputs.destination_namespace }}
+
+      # ── 模式三：手动复制单个 tag（可重命名目标） ──────────────────
+      - name: 手动复制单个 tag
+        if: ${{ inputs.copy_src != '' }}
+        uses: ikrong/docker-sync-action@main
+        with:
+          source: docker.io
+          source-credential: ${{ secrets.DH_USER }}:${{ secrets.DH_PASSWORD }}
+          destination: registry.cn-hangzhou.aliyuncs.com
+          destination-credential: ${{ secrets.ACR_USERNAME }}:${{ secrets.ACR_PASSWORD }}
+          copy: ${{ inputs.copy_src }} ${{ inputs.copy_dst }}

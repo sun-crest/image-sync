@@ -15,4 +15,4 @@ mysql:9.7.4.1
 mysql:9.7.4.1-oraclelinux9
 elestio/mysql:9.7.4.1
 cimg/mysql:9.7.4
-ghco.io/xxx/mysql:9.7.4
+# ghco.io/xxx/mysql:9.7.4

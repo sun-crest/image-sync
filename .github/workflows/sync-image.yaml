@@ -120,12 +120,16 @@ jobs:
 
           # 同步集合: 显式清单优先，否则远程默认分支的 images.txt（页面留空触发）
           # CUSTOM_SRC 可为多行（tool.sh 无参时传入本地过滤后的清单——以本地为准）
+          # 失败语义（NFR-4）: 单个镜像失败仅跳过该镜像并继续剩余清单项；
+          # 结束后存在失败项则统一 exit 1（run 标记失败，CLI watch 可感知）
           if [ -n "$CUSTOM_SRC" ]; then
             SRC_LIST="$CUSTOM_SRC"
           else
             SRC_LIST="$(cat images.txt)"
           fi
+          fail=0
           while read -r ref; do
             [[ -z "$ref" || "$ref" == \#* ]] && continue
-            sync_one "$ref"
+            sync_one "$ref" || { echo "::error:: 同步失败，跳过: $ref"; fail=1; }
           done <<< "$SRC_LIST"
+          [ "$fail" -eq 0 ] || { echo "::error:: 存在失败镜像，本次 run 标记失败（其余镜像已尽可能同步）"; exit 1; }

@@ -54,24 +54,20 @@ resolve_refs() { # 参数优先，否则读清单
   if [ $# -gt 0 ]; then printf '%s\n' "$@"; else cat "$LIST"; fi
 }
 
-# 触发一次 workflow run，返回新 run 的 ID（轮询 run list 直到新任务出现）
+# 触发一次 workflow run，返回新 run 的 ID
 # 传空串 = 不带 custom_src（跑 images.txt 全量）
+# 注意: gh workflow run 的输出（含 run URL）必须捕获，否则会泄漏到函数 stdout
 trigger_run() {
-  local ref="$1" before id i
-  before="$(gh run list --workflow=sync-image.yaml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+  local ref="$1" out id
   if [ -n "$ref" ]; then
-    gh workflow run sync-image.yaml -f custom_src="$ref"
+    out="$(gh workflow run sync-image.yaml -f custom_src="$ref" 2>&1)" || { echo "$out" >&2; return 1; }
   else
-    gh workflow run sync-image.yaml
+    out="$(gh workflow run sync-image.yaml 2>&1)" || { echo "$out" >&2; return 1; }
   fi
-  id=""
-  for i in $(seq 1 30); do
-    id="$(gh run list --workflow=sync-image.yaml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
-    [ -n "$id" ] && [ "$id" != "$before" ] && break
-    sleep 2
-  done
-  if [ -z "$id" ] || [ "$id" = "$before" ]; then
-    echo "触发后未在 run 列表中发现新任务（可用: gh run list --workflow=sync-image.yaml）" >&2
+  # gh workflow run 输出形如: "✓ Created ...\nhttps://github.com/.../actions/runs/<ID>"
+  id="$(echo "$out" | grep -oE '[0-9]{8,}' | tail -1)"
+  if [ -z "$id" ]; then
+    echo "未能从触发输出解析 run ID: $out" >&2
     return 1
   fi
   echo "$id"

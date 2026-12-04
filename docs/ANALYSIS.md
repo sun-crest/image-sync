@@ -125,6 +125,41 @@ skopeo 的 **`sync`（整仓全 tag）模式不能改名目标仓库**（目标 
 
 ---
 
+### 4.5 命名模式：多云适配（定稿 · 实现待办）
+
+**背景（2026-12-04）**：两种命名模式，分别适配不同云厂商的配额模型——
+
+| 云厂商 | 配额约束 | 适配模式 |
+|---|---|---|
+| 阿里云 ACR | 仓库数 **300**，无 tag 版本数限制 | `tag-prefix`（现状） |
+| 腾讯云 TCR | 仓库数 **500**（更宽），但**有版本（tag）数限制** | `repo-prefix` |
+
+**两种模式**（以 `elestio/mysql:9.7.4.1` 为例）：
+
+| 模式 | 目标（`<registry>/<ns>/...`） | 语义 |
+|---|---|---|
+| `tag-prefix` | `mysql:docker.io-elestio-9.7.4.1` | 前缀进 **tag**；仓库 = 源 repo 名（仓库数最少、tag 无限堆） |
+| `repo-prefix` | `docker.io-elestio-mysql:9.7.4.1` | 前缀进**仓库名**；tag 保原样（每仓 tag 少，避开版本配额） |
+
+完整映射（5 镜像 × 2 模式）：
+
+| 源 | tag-prefix | repo-prefix |
+|---|---|---|
+| `mysql:9.7.4.1` | `mysql:docker.io-library-9.7.4.1` | `docker.io-library-mysql:9.7.4.1` |
+| `mysql:9.7.4.1-oraclelinux9` | `mysql:docker.io-library-9.7.4.1-oraclelinux9` | `docker.io-library-mysql:9.7.4.1-oraclelinux9` |
+| `elestio/mysql:9.7.4.1` | `mysql:docker.io-elestio-9.7.4.1` | `docker.io-elestio-mysql:9.7.4.1` |
+| `cimg/mysql:9.7.4` | `mysql:docker.io-cimg-9.7.4` | `docker.io-cimg-mysql:9.7.4` |
+| `ghco.io/xxx/mysql:9.7.4` | `mysql:ghco.io-xxx-9.7.4` | `ghco.io-xxx-mysql:9.7.4` |
+
+**定稿结论**：
+- 同一命名空间**只选一种模式**（初始化即定死），不存在跨模式切换场景 → 无迁移/双布局残留问题
+- 适配逻辑：配额紧在哪个维度，就往另一维度摊（A 紧仓库数 → 仓库少；B 紧 tag 数 → 每仓 tag 少）
+- 影子 tag（§5.5 应急）在两种模式下同构：后缀始终加在 tag 端（`<模式下主tag>-<arch>`）
+- 实现设计（待开发）：`config.env` 增加 `NAMING_MODE=tag-prefix|repo-prefix`；推导逻辑收敛为**共享命名脚本**（tool.sh 与 workflow 共同加载，消灭当前两处独立实现——多云场景下两边推导必须永远一致）
+- **待确认**：腾讯云 TCR 的版本限制粒度——若为**实例级**（所有仓 tag 总和），`repo-prefix` 不减少总量、无法避开配额，规则不解决问题；若为**仓库级**（每仓 tag 数），则 `repo-prefix` 有效。开发前需与用户确认此粒度。
+
+**状态**：文档定稿，开发待办（feature/naming-rules 分支）。
+
 ## 5. 推荐方案：自写 skopeo 循环 + 双文件清单
 
 采用方案 A（源前缀映射），并顺带解决 §2.3 的三个历史局限——`with:` 限制天然不存在于 shell 步骤中。
@@ -161,24 +196,6 @@ ghco.io/xxx/mysql:9.7.4
 | 同名镜像区分 | ❌ 冲突覆盖 | ✅ 全息 tag 前缀（§4.4） |
 | 定时 / 手动 / 防并发 | ✅ 保留 | 手动 / 防并发 ✅；定时 ⏸ 待定（见 §5.4） |
 
-### 5.5 架构同步策略（定稿）
-
-**规则：主 tag 永远全架构；应急单架构走影子 tag，任何路径不污染主 tag。**
-
-| 模式 | 命令 | 落点 | 语义 |
-|---|---|---|---|
-| 默认 | `./tool.sh sync <镜像>` | **主 tag**（`skopeo copy -a`） | 全架构保真、digest 稳定 |
-| 应急 | `./tool.sh sync --arch amd64 <镜像>` | **影子 tag**（`<主tag>-<arch>`，`--override-arch`） | 单架构快速可用，主 tag 不动 |
-
-**关键性质**：
-- 影子 tag 与主 tag **层共享**（内容寻址）→ 影子 tag 存储占用≈0，常驻无害、无需清理机制
-- 应急拉取的 amd64 内容与主 tag 恢复后**逐字节一致**（同一上游 digest）→ 恢复后无需重拉
-- 架构参数不用 `-a` 短名（docker/skopeo 语义是 `--all` 全架构，避免混淆）
-
-**生命周期**：应急同步（`--arch`）→ 应急拉取（`pull --arch`，还原名不变）→ 全架构恢复（无参 sync 一次，层幂等几乎零传输）→ 影子 tag 可留可删。
-
-**边界**：影子 tag 命名 `<全息tag>-<arch>` 与上游真实 tag 撞车概率极低（上游不会发布带架构后缀的版本 tag），记为已知约定。
-
 ### 5.4 增量同步方案（评审结论：不实施自动定时同步）
 
 **原始需求**：以清单中某个精确 tag 为基准，自动增量同步其后发布的新版本 tag，避免人工逐 tag 登记。
@@ -203,6 +220,24 @@ ghco.io/xxx/mysql:9.7.4
 **定时任务状态**：保持暂停（仅手动触发），不再以本方案定稿为恢复前提。
 
 ---
+
+### 5.5 架构同步策略（定稿）
+
+**规则：主 tag 永远全架构；应急单架构走影子 tag，任何路径不污染主 tag。**
+
+| 模式 | 命令 | 落点 | 语义 |
+|---|---|---|---|
+| 默认 | `./tool.sh sync <镜像>` | **主 tag**（`skopeo copy -a`） | 全架构保真、digest 稳定 |
+| 应急 | `./tool.sh sync --arch amd64 <镜像>` | **影子 tag**（`<主tag>-<arch>`，`--override-arch`） | 单架构快速可用，主 tag 不动 |
+
+**关键性质**：
+- 影子 tag 与主 tag **层共享**（内容寻址）→ 影子 tag 存储占用≈0，常驻无害、无需清理机制
+- 应急拉取的 amd64 内容与主 tag 恢复后**逐字节一致**（同一上游 digest）→ 恢复后无需重拉
+- 架构参数不用 `-a` 短名（docker/skopeo 语义是 `--all` 全架构，避免混淆）
+
+**生命周期**：应急同步（`--arch`）→ 应急拉取（`pull --arch`，还原名不变）→ 全架构恢复（无参 sync 一次，层幂等几乎零传输）→ 影子 tag 可留可删。
+
+**边界**：影子 tag 命名 `<全息tag>-<arch>` 与上游真实 tag 撞车概率极低（上游不会发布带架构后缀的版本 tag），记为已知约定。
 
 ## 6. 落地清单
 

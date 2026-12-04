@@ -76,9 +76,10 @@
 ### FR-4 同名镜像区分与命名规范（P0）
 
 - 不同源的同名 repo 同步后**互不覆盖**
-- **命名规范（定稿 v1，无例外）**：目标 tag = `<registry>-<namespace>-<原tag>`
+- **命名规范（定稿 v1，无例外）**：目标 tag = `<registry>-<namespace>-<原tag>`（**模式 `tag-prefix`**，默认/阿里云 ACR 场景）
   - `docker.io/library` 同样带前缀，**无裸名特权**；registry 中 `.` 保留、`:` 换 `-`（tag 合法字符 `[A-Za-z0-9._-]`，长度 ≤128）
   - 例：`elestio/mysql:9.7.4.1` → `<ACR>/<ns>/mysql:docker.io-elestio-9.7.4.1`
+- **命名模式可配置（P1，待开发）**：`NAMING_MODE` 支持 `tag-prefix`（现状）与 `repo-prefix`（前缀进仓库名、tag 保原样，适配腾讯云 TCR 版本数配额：`elestio/mysql:9.7.4.1` → `docker.io-elestio-mysql:9.7.4.1`）；同一命名空间固定一种模式；详见 ANALYSIS §4.5（含 TCR 限制粒度待确认项）
 - **目标自动推导（人工零字段）**：images.txt 仅存源镜像标识，解析逻辑内建于 `tool.sh` 与 workflow（docker 引用语义：无 `/` 段 = docker.io/library；首段含 `.`/`:` = 显式 registry）
 - 还原（`tool.sh pull`）：`docker tag <ACR镜像> <源标识>` 直接完成，ACR 缺货时自动先同步再拉取还原
 - ACR 目标仓库名 = 源 repo 名（当前场景 repo 无斜杠，1:1；含斜杠源 repo 报错跳过，为已知边界）

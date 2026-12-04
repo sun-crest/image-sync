@@ -105,7 +105,7 @@ scan_args() {
 }
 
 cmd_sync() {
-  local ref id arch prune
+  local ref="" id="" arch="" prune=""
   local -a refs ids
   scan_args "$@" || return 1
   if [ -n "$arch" ]; then
@@ -136,7 +136,7 @@ cmd_sync() {
 }
 
 cmd_pull() {
-  local ref id arch prune
+  local ref="" id="" arch="" prune=""
   local -a refs
   scan_args "$@" || return 1
   [ "$prune" = "1" ] && PULL_PRUNE_ACR=1

@@ -6,7 +6,8 @@ name: Sync Docker Images to Aliyun ACR
 # 触发方式（当前仅手动）：
 #   - Actions 页面 Run workflow：留空 = 同步 images.txt 全部；
 #     填 custom_src = 只同步单个镜像标识（如 elestio/mysql:9.7.4.1）
-#   - 本地 CLI：./tool.sh sync [镜像...]（底层就是触发本 workflow）
+#     填 custom_arch = 应急单架构同步（如 amd64）→ 影子 tag（<主tag>-<arch>），不碰主 tag
+#   - 本地 CLI：./tool.sh sync [--arch <架构>] [镜像...]（底层就是触发本 workflow）
 #   ⏸ 定时同步（schedule）已暂停：增量新版本发现方案讨论中（ANALYSIS.md §5.4）
 #
 # 配置：
@@ -21,6 +22,10 @@ on:
     inputs:
       custom_src:
         description: '同步单个镜像标识，例如 elestio/mysql:9.7.4.1（留空则同步 images.txt 全部）'
+        required: false
+        type: string
+      custom_arch:
+        description: '应急单架构同步，如 amd64 / arm64（留空 = 全架构 → 主 tag；填写 = 仅该架构 → 影子 tag）'
         required: false
         type: string
 
@@ -70,6 +75,7 @@ jobs:
       - name: 同步镜像（清单全量或 custom_src 单个）
         env:
           CUSTOM_SRC: ${{ inputs.custom_src }}
+          SYNC_ARCH: ${{ inputs.custom_arch }}
         run: |
           set -euo pipefail
 
@@ -97,9 +103,18 @@ jobs:
               echo "::error:: repo 含斜杠（$repo），ACR 个人版无法映射，跳过: $ref"
               return 1
             fi
-            dst="docker://$ACR_REGISTRY/$ACR_NAMESPACE/$repo:$pfx-$tag"
-            echo "==> $src → $dst"
-            skopeo copy -a --retry-times 3 "$src" "$dst"
+            if [ -n "$SYNC_ARCH" ]; then
+              # 应急单架构 → 影子 tag（<主tag>-<arch>），主 tag 保持完整
+              dst="docker://$ACR_REGISTRY/$ACR_NAMESPACE/$repo:$pfx-$tag-$SYNC_ARCH"
+              echo "==> 应急单架构 [$SYNC_ARCH]: $src → $dst"
+              skopeo copy --override-arch "$SYNC_ARCH" --retry-times 3 "$src" "$dst"
+              echo "::warning:: 影子 tag 同步完成（仅 $SYNC_ARCH）；确认可用后请再执行一次全架构同步恢复主 tag"
+            else
+              # 默认全架构 → 主 tag（保真、digest 稳定）
+              dst="docker://$ACR_REGISTRY/$ACR_NAMESPACE/$repo:$pfx-$tag"
+              echo "==> $src → $dst"
+              skopeo copy -a --retry-times 3 "$src" "$dst"
+            fi
           }
 
           if [ -n "$CUSTOM_SRC" ]; then

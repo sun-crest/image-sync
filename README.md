@@ -107,7 +107,7 @@ ghco.io/xxx/mysql:9.7.4      # 显式 registry
 - **`invalid username/password`**：`ACR_PASSWORD` 应为「访问凭证」页的 Registry 登录密码，不是阿里云登录密码；用户名填账号全名或 RAM 名，不是命名空间名
 - **`repository not found` / `denied`**：ACR 目标仓库还没在控制台创建
 - **Docker Hub 匿名限流**（`429`/`toomanyrequests`）：配置 `DH_USER`/`DH_PASSWORD` 并重跑
-- **定时同步**：当前仅手动触发；增量新版本发现方案讨论中（ANALYSIS.md §5.4），定稿后恢复 schedule
+- **定时同步**：评审结论不实施（无自动消费者、升级是人的决策、手动成本极低），保持手动触发；详见 [docs/ANALYSIS.md §5.4](docs/ANALYSIS.md)
 
 ## 文档索引
 

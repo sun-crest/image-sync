@@ -8,7 +8,7 @@ name: Sync Docker Images to Aliyun ACR
 #     填 custom_src = 只同步单个镜像标识（如 elestio/mysql:9.7.4.1）
 #     填 custom_arch = 应急单架构同步（如 amd64）→ 影子 tag（<主tag>-<arch>），不碰主 tag
 #   - 本地 CLI：./tool.sh sync [--arch <架构>] [镜像...]（底层就是触发本 workflow）
-#   ⏸ 定时同步（schedule）已暂停：增量新版本发现方案讨论中（docs/ANALYSIS.md §5.4）
+#   ⏸ 定时同步（schedule）：评审结论不实施（docs/ANALYSIS.md §5.4），保持手动触发
 #
 # 配置：
 #   1. Secrets: ACR_USERNAME / ACR_PASSWORD（必须）；DH_USER / DH_PASSWORD（可选，提升 Docker Hub 限流）

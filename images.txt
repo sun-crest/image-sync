@@ -1,14 +1,18 @@
-# 镜像同步清单（生效文件）
+# 需要同步的源镜像标识（唯一数据源）
 #
-# 每行: <源完整镜像> <ACR目标仓库名> <目标tag>
-# 目标完整地址 = $ACR_REGISTRY/$ACR_NAMESPACE/<ACR目标仓库名>:<目标tag>
-# tag 规则: 全息前缀 = <registry>-<namespace>-<原tag>，前缀必须注册在 namespaces.conf
+# 每行一个 <xxx:tag>，支持 docker 引用的省略写法：
+#   mysql:9.7.4.1                = docker.io/library/mysql:9.7.4.1（官方）
+#   elestio/mysql:9.7.4.1        = docker.io/elestio/mysql:9.7.4.1（docker.io 用户镜像）
+#   ghco.io/xxx/mysql:9.7.4      = ghco.io/xxx/mysql:9.7.4（显式 registry）
 #
-# 同步在 GitHub Actions 上执行（.github/workflows/sync-image.yaml）；
-# 本地拉取+还原用 ./pull.sh <ACR仓库名> <tag>。
-# 新增/删除镜像只改本文件，push 后定时任务自动生效。
-docker.io/library/mysql:9.7.4.1              mysql  docker.io-library-9.7.4.1
-docker.io/library/mysql:9.7.4.1-oraclelinux9 mysql  docker.io-library-9.7.4.1-oraclelinux9
-docker.io/elestio/mysql:9.7.4.1               mysql  docker.io-elestio-9.7.4.1
-docker.io/cimg/mysql:9.7.4                    mysql  docker.io-cimg-9.7.4
-ghco.io/xxx/mysql:9.7.4                       mysql  ghco.io-xxx-9.7.4
+# 目标 ACR 地址由解析逻辑自动推导（./tool.sh 与 workflow 内置同一规则）：
+#   仓库名 = 源 repo 名；tag = <registry>-<namespace>-<原tag>（全息前缀）
+#   例: elestio/mysql:9.7.4.1 → <ACR>/<ns>/mysql:docker.io-elestio-9.7.4.1
+#
+# 操作: ./tool.sh sync [镜像...]   同步到 ACR（GitHub Actions 执行，本地无需拉源）
+#      ./tool.sh pull [镜像...]   从 ACR 拉取并还原原名称（缺货时先自动同步再拉取）
+mysql:9.7.4.1
+mysql:9.7.4.1-oraclelinux9
+elestio/mysql:9.7.4.1
+cimg/mysql:9.7.4
+ghco.io/xxx/mysql:9.7.4

@@ -64,8 +64,8 @@
 | 触发 | 说明 |
 |---|---|
 | 定时 | ⏸ v0.2 **暂缓**——增量新版本发现方案讨论中（ANALYSIS §5.4），定稿后恢复；当前仅手动触发 |
-| 手动单镜像 | workflow_dispatch 输入源镜像 + 目标名，立即执行 |
-| 手动单仓库全 tag | workflow_dispatch 输入仓库 + 命名空间（可选） |
+| 手动单镜像（CLI） | `./tool.sh sync <镜像标识>` / `./tool.sh pull <镜像标识>`（gh 触发 workflow；pull 缺货自动先同步） |
+| 手动单镜像（页面） | Actions 页面 Run workflow，custom_src 填镜像标识（留空 = 同步 images.txt 全部） |
 | 防并发 | 同一时间只允许一个同步任务（concurrency 互斥） |
 
 ### FR-3 多源支持（P0）
@@ -78,9 +78,10 @@
 - 不同源的同名 repo 同步后**互不覆盖**
 - **命名规范（定稿 v1，无例外）**：目标 tag = `<registry>-<namespace>-<原tag>`
   - `docker.io/library` 同样带前缀，**无裸名特权**；registry 中 `.` 保留、`:` 换 `-`（tag 合法字符 `[A-Za-z0-9._-]`，长度 ≤128）
-  - 例：`docker.io/elestio/mysql:9.7.4.1` → `mysql:docker.io-elestio-9.7.4.1`
-- 源前缀白名单维护在 `namespaces.conf`：同步侧校验目标 tag 前缀已注册；本地还原（`pull.sh`，最长前缀匹配剥前缀 + 拼回完整源引用）共用同一张表
-- ACR 目标仓库名 = 源 repo 名（当前场景 repo 无斜杠，1:1；出现斜杠场景时按约定变换并在 `namespaces.conf` 注释中记录升级路径）
+  - 例：`elestio/mysql:9.7.4.1` → `<ACR>/<ns>/mysql:docker.io-elestio-9.7.4.1`
+- **目标自动推导（人工零字段）**：images.txt 仅存源镜像标识，解析逻辑内建于 `tool.sh` 与 workflow（docker 引用语义：无 `/` 段 = docker.io/library；首段含 `.`/`:` = 显式 registry）
+- 还原（`tool.sh pull`）：`docker tag <ACR镜像> <源标识>` 直接完成，ACR 缺货时自动先同步再拉取还原
+- ACR 目标仓库名 = 源 repo 名（当前场景 repo 无斜杠，1:1；含斜杠源 repo 报错跳过，为已知边界）
 
 ### FR-5 失败可诊断（P1）
 
@@ -113,11 +114,12 @@
 |---|---|---|
 | NFR-1 | 时效 | 单镜像同步 ≤ 30 分钟（常规镜像 ≤ 5 分钟）；定时任务与手动互不阻塞 |
 | NFR-2 | 成本 | 不产生任何付费项：公共仓库 Actions 无限分钟 + ACR 个人版免费额度 |
-| NFR-3 | 安全 | 凭证仅存 GitHub Secrets（加密）；ACR 使用 RAM 子账号、仅授 ACR 推送权限；本地/仓库内零凭证 |
+| NFR-3 | 安全 | 凭证仅存 GitHub Secrets（加密）；ACR 使用 RAM 子账号、仅授 ACR 推送权限；**仓库内零凭证**（config.env 明确只允许非敏感配置，密码走 Secrets / 本地 docker login） |
 | NFR-4 | 可靠性 | 单任务内失败不中断其余清单项；重试 3 次；任务间互斥 |
-| NFR-5 | 可维护性 | ***images.txt 是清单唯一数据源***，增删镜像只改文件、不碰代码 |
+| NFR-5 | 可维护性 | ***images.txt 是清单唯一数据源***（单列源镜像标识，目标地址自动推导）；增删镜像只改文件、不碰代码 |
 | NFR-6 | 兼容性 | Docker Hub / GHCR / Quay / 其他标准 V2 registry；多架构（amd64 / arm64 / arm/v7） |
 | NFR-7 | 可观测 | 每次运行留下可追溯日志（同一次触发 = 同一 run） |
+| NFR-8 | 配置管理 | 非敏感配置（ACR_REGISTRY / ACR_NAMESPACE）集中于 `config.env` **单一来源**，tool.sh 与 workflow 共同 source；敏感凭证（GitHub Secrets / 本地 docker login）不进任何仓库文件 |
 
 ---
 

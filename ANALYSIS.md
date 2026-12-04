@@ -121,6 +121,7 @@ skopeo 的 **`sync`（整仓全 tag）模式不能改名目标仓库**（目标 
 - 前缀白名单维护在 `namespaces.conf`（两列：tag 前缀 / 源完整引用前缀），同步侧校验 + 本地还原共用
 - 还原规则：tag 命中某前缀（最长匹配）→ 剥前缀 + 拼回完整源引用；无命中 → 不还原（保持原样）
 - 演进记录：曾考虑"library 裸名特权"（docker 语法默认）与"docker.io 省 registry"，最终为机制免检、零例外选择全息统一
+- **演进（2026-12-04）**：images.txt 简化为**单列源镜像标识**，目标（ACR 仓库名 + 全息 tag 前缀）由解析逻辑**自动推导**（`tool.sh` 与 workflow 内置同一规则，docker 引用语义解析）；原人工维护的 `namespaces.conf` 白名单取消（校验职责被推导逻辑吸收）；还原 = `docker tag <ACR镜像> <源标识>` 直接完成，无需剥前缀
 
 ---
 
@@ -128,47 +129,27 @@ skopeo 的 **`sync`（整仓全 tag）模式不能改名目标仓库**（目标 
 
 采用方案 A（源前缀映射），并顺带解决 §2.3 的三个历史局限——`with:` 限制天然不存在于 shell 步骤中。
 
-### 5.1 清单格式（images.txt 四列 + namespaces.conf，直接生效）
+### 5.1 清单格式（images.txt 单列，唯一数据源）
 
 ```
-# images.txt：每行 <源完整镜像> <ACR目标仓库名> <目标tag>
-docker.io/library/mysql:9.7.4.1              mysql  docker.io-library-9.7.4.1
-docker.io/library/mysql:9.7.4.1-oraclelinux9 mysql  docker.io-library-9.7.4.1-oraclelinux9
-docker.io/elestio/mysql:9.7.4.1               mysql  docker.io-elestio-9.7.4.1
-ghco.io/xxx/mysql:9.7.4                       mysql  ghco.io-xxx-9.7.4
+# 每行: <源镜像标识 xxx:tag>（支持 docker 省略写法）
+mysql:9.7.4.1
+mysql:9.7.4.1-oraclelinux9
+elestio/mysql:9.7.4.1
+cimg/mysql:9.7.4
+ghco.io/xxx/mysql:9.7.4
 ```
 
-```
-# namespaces.conf：每行 <tag前缀> <源完整引用前缀>
-docker.io-library   docker.io/library
-docker.io-elestio   docker.io/elestio
-ghco.io-xxx         ghco.io/xxx
-```
+目标由解析逻辑自动推导（人工零字段）：ACR 仓库名 = 源 repo 名；目标 tag = `<registry>-<namespace>-<原tag>`。
 
-- 同步侧：目标 tag 必须命中 `namespaces.conf` 某前缀（workflow 内置校验，未注册即拒绝）
-- 还原侧：`pull.sh <ACR仓库名> <tag>` — 最长前缀匹配剥前缀 → 拼回完整源引用并 `docker tag` 还原；无前缀命中则原样使用
+- `sync`（`./tool.sh sync` 或 Actions 手动触发）：源 → ACR（GitHub Actions 上执行，海外网络；本地无法直连源不受影响）
+- `pull`（`./tool.sh pull`）：本地从 ACR 拉取并还原为源标识（`docker tag`）；**ACR 缺货时自动先 sync 再拉取**
 
-### 5.2 workflow 核心逻辑
+### 5.2 实现
 
-```yaml
-- name: 同步镜像
-  env:
-    ACR_USERNAME: ${{ secrets.ACR_USERNAME }}   # env 在 shell 中无 with 限制
-    ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
-    GHCR_TOKEN:   ${{ secrets.GHCR_TOKEN }}     # 每个源一个 secret，按需扩展
-  run: |
-    sudo apt-get update && sudo apt-get install -y skopeo
-    auth="$HOME/auth.json"
-    skopeo login --authfile "$auth" -u "$ACR_USERNAME" -p "$ACR_PASSWORD" "$ACR_REGISTRY"
-    # ...按需登录其他源...
-
-    while read -r src dest; do
-      [[ -z "$src" || "$src" == \#* ]] && continue
-      skopeo copy -a --retry-times 3 --authfile "$auth" \
-        "docker://$src" \
-        "docker://$ACR_REGISTRY/$ACR_NAMESPACE/$dest"
-    done < images.txt
-```
+- 配置：[config.env](config.env) — **非敏感配置单一来源**（ACR_REGISTRY / ACR_NAMESPACE），tool.sh 与 workflow 共同 `source`；敏感凭证只在 GitHub Secrets 与本地 docker login，仓库内零凭证
+- 同步引擎：[.github/workflows/sync-image.yaml](.github/workflows/sync-image.yaml) — `skopeo copy -a --retry-times 3` 逐条执行，内联解析函数（与 tool.sh 规则一致，两处独立实现、注释互相指向）；多源登录、手动触发（custom_src 留空 = 全量清单）
+- 本地工具：[tool.sh](tool.sh) — `sync` / `pull` 双命令；`pull` 缺货时自动 `gh workflow run` 触发同步并 `gh run watch` 等待，再拉取还原；`docker manifest inspect` 做 ACR 存在性检查
 
 ### 5.3 相对现有方案的增益
 
@@ -219,12 +200,13 @@ docker.io/library/mysql   mysql   9.7.4.1   after
 
 ## 6. 落地清单
 
-- [x] 改造 `sync-image.yaml`：引擎换成自写 skopeo 循环（多源 / 重试 / 前缀校验 / 手动触发 + concurrency）
-- [x] `images.txt` 四列格式 + `namespaces.conf` 前缀白名单 + `pull.sh` 本地还原脚本
+- [x] 改造 `sync-image.yaml`：自写 skopeo 循环 + 推导式解析（多源 / 多架构 / 重试 / 手动触发 + concurrency）
+- [x] `images.txt` 单列源标识 + `tool.sh`（sync / pull 双命令，ACR 缺货自动先同步）；`namespaces.conf`、`pull.sh` 已并入删除
+- [x] `config.env` 非敏感配置单一来源（tool.sh 与 workflow 共同 source，仓库内零凭证）
 - [x] 命名规范定稿（§4.4）写入 PRD FR-4
 - [ ] 为每个源补充 Secrets（如 `GHCR_TOKEN`）
 - [ ] 在阿里云控制台预创建目标仓库（个人版不支持自动创建）
-- [ ] 手动触发一次试跑验证全链路
+- [ ] 用 `./tool.sh pull mysql:9.7.4.1` 全链路验证（缺货 → 自动同步 → 拉取 → 还原）
 - [ ] （待定）增量同步方案（§5.4）定稿后恢复定时任务 schedule
 
 ## 7. 演进方向

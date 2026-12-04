@@ -75,24 +75,38 @@ filter_list() {
 
 # 触发一次 workflow run，返回新 run 的 ID
 # 传非空（单行镜像 或 多行显式清单）= 经 custom_src 传入（workflow 逐行循环同步）
-# 传空串 = 不带 custom_src（workflow 读远程默认分支 images.txt，留给页面手动触发）
+# 传空串 = 不带 custom_src（workflow 读所选分支的 images.txt，留给页面手动触发）
 # arch 非空 = 应急单架构（workflow 推影子 tag）
+# 随当前分支触发: 带 --ref <当前分支>——GitHub 按事件关联 ref 加载 workflow 定义，
+#   且 checkout 该分支代码/清单（"在哪个分支执行 ./tool.sh 就同步哪个分支的逻辑"，
+#   含分支上未合入默认分支的 workflow 改动，如失败跳过逻辑的开发验证）
+# 前提: 分支已 push 到远程（dispatch 按远程 ref 解析）；未推送或 detached HEAD → 友好报错
 # 注: local_txt 传多行时是单个参数（值内换行），gh 原样上传，无需逐行触发
 # 注意: gh 2.45+ 的 workflow run 成功后静默（不再输出 ✓/run URL，旧版会输出），
 #       run ID 改由触发后查询 run 列表取得（见实现；触发前先记录最新 ID 用于辨认新 run）
 trigger_run() {
-  local ref="$1" arch="$2" out id before i
+  local ref="$1" arch="$2" out id before i branch
+  # 定位当前分支 + 预检远程存在（gh dispatch 按远程 ref 解析，分支必须已 push）
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
+    echo "无法确定当前分支（可能处于 detached HEAD）: 请先切换回 git 分支（git checkout <branch>）" >&2
+    return 1
+  fi
+  if ! git ls-remote --heads origin "$branch" 2>/dev/null | grep -q "refs/heads/$branch$"; then
+    echo "分支 $branch 尚未推送到远程 origin/$branch（或远程不可达）: 请先 git push -u origin $branch" >&2
+    return 1
+  fi
   # 触发前记录当前最新 run ID，用于事后辨认"本次新创建"的那一次
   #（flow: 触发 → 轮询 run 列表直到出现比 before 更新的 workflow_dispatch run）
   before="$(gh run list --workflow sync-image.yaml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
   if [ -n "$ref" ]; then
     if [ -n "$arch" ]; then
-      out="$(gh workflow run sync-image.yaml -f custom_src="$ref" -f custom_arch="$arch" 2>&1)" || { echo "$out" >&2; return 1; }
+      out="$(gh workflow run sync-image.yaml --ref "$branch" -f custom_src="$ref" -f custom_arch="$arch" 2>&1)" || { echo "$out" >&2; return 1; }
     else
-      out="$(gh workflow run sync-image.yaml -f custom_src="$ref" 2>&1)" || { echo "$out" >&2; return 1; }
+      out="$(gh workflow run sync-image.yaml --ref "$branch" -f custom_src="$ref" 2>&1)" || { echo "$out" >&2; return 1; }
     fi
   else
-    out="$(gh workflow run sync-image.yaml 2>&1)" || { echo "$out" >&2; return 1; }
+    out="$(gh workflow run sync-image.yaml --ref "$branch" 2>&1)" || { echo "$out" >&2; return 1; }
   fi
   # gh 2.45+ 触发后无任何输出，轮询定位新 run（一般 1~2 秒内出现在列表）
   for i in $(seq 1 10); do

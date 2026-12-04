@@ -78,9 +78,13 @@ filter_list() {
 # 传空串 = 不带 custom_src（workflow 读远程默认分支 images.txt，留给页面手动触发）
 # arch 非空 = 应急单架构（workflow 推影子 tag）
 # 注: local_txt 传多行时是单个参数（值内换行），gh 原样上传，无需逐行触发
-# 注意: gh workflow run 的输出（含 run URL）必须捕获，否则会泄漏到函数 stdout
+# 注意: gh 2.45+ 的 workflow run 成功后静默（不再输出 ✓/run URL，旧版会输出），
+#       run ID 改由触发后查询 run 列表取得（见实现；触发前先记录最新 ID 用于辨认新 run）
 trigger_run() {
-  local ref="$1" arch="$2" out id
+  local ref="$1" arch="$2" out id before i
+  # 触发前记录当前最新 run ID，用于事后辨认"本次新创建"的那一次
+  #（flow: 触发 → 轮询 run 列表直到出现比 before 更新的 workflow_dispatch run）
+  before="$(gh run list --workflow sync-image.yaml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
   if [ -n "$ref" ]; then
     if [ -n "$arch" ]; then
       out="$(gh workflow run sync-image.yaml -f custom_src="$ref" -f custom_arch="$arch" 2>&1)" || { echo "$out" >&2; return 1; }
@@ -90,13 +94,17 @@ trigger_run() {
   else
     out="$(gh workflow run sync-image.yaml 2>&1)" || { echo "$out" >&2; return 1; }
   fi
-  # gh workflow run 输出形如: "✓ Created ...\nhttps://github.com/.../actions/runs/<ID>"
-  id="$(echo "$out" | grep -oE '[0-9]{8,}' | tail -1)"
-  if [ -z "$id" ]; then
-    echo "未能从触发输出解析 run ID: $out" >&2
-    return 1
-  fi
-  echo "$id"
+  # gh 2.45+ 触发后无任何输出，轮询定位新 run（一般 1~2 秒内出现在列表）
+  for i in $(seq 1 10); do
+    id="$(gh run list --workflow sync-image.yaml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+    if [ -n "$id" ] && [ "$id" != "$before" ]; then
+      echo "$id"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "未能定位新 run: 触发后 10 秒内未见新的 workflow_dispatch（触发前最新: ${before:-无}）" >&2
+  return 1
 }
 
 # 通用参数预扫描: --arch <架构> | 位置参数入 refs

@@ -78,7 +78,9 @@ docker pull / docker run <原镜像名>
 ./tool.sh pull                           # 全部清单
 ```
 
-也可在 Actions 页面手动触发：`custom_src` 填镜像标识或完整清单（多行），留空则同步仓库默认分支的 images.txt；`custom_arch` 填架构走应急影子 tag。
+也可在 Actions 页面手动触发：`custom_src` 填镜像标识或完整清单（多行），留空则同步所选分支（默认默认分支）的 images.txt；`custom_arch` 填架构走应急影子 tag。
+
+**CLI 触发随当前分支**：`./tool.sh sync`/`pull` 在哪个 git 分支执行，就 dispatch 到该分支——GitHub 加载该分支上的 workflow 定义（含未合入默认分支的改动），同步逻辑与 `images.txt` 也取该分支的代码。分支需先 `git push` 到远程（dispatch 按远程 ref 解析，未推送的本地分支会报错提示）。
 
 ### 清单格式
 

@@ -3,7 +3,9 @@
 #
 # 用法:
 #   ./tool.sh sync [镜像...]      # 无参 = images.txt 全部；有参 = 临时指定（与清单同格式）
-#   ./tool.sh pull [镜像...]
+#   ./tool.sh pull [-p|--prune-acr] [镜像...]
+#                                 # -p: 还原成功后移除 ACR 标签（仅去标签不删层，无损）
+#                                 #     优先级: -p 参数 > 环境变量 PULL_PRUNE_ACR > config.env
 #
 # sync: 触发 GitHub Actions (gh workflow run) 执行 源 registry → 阿里云 ACR
 # pull: 先检查 ACR 是否有该镜像:
@@ -103,7 +105,17 @@ cmd_sync() {
 }
 
 cmd_pull() {
-  local ref id
+  local ref id prune
+  prune=0
+  local -a refs=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --prune-acr|-p) prune=1; shift ;;
+      -*) echo "未知参数（仅支持 --prune-acr / -p）: $1" >&2; return 1 ;;
+      *) refs+=("$1"); shift ;;
+    esac
+  done
+  [ "$prune" = "1" ] && PULL_PRUNE_ACR=1
   while read -r ref; do
     [[ -z "$ref" || "$ref" == \#* ]] && continue
     if ! parse_ref "$ref"; then continue; fi
@@ -121,7 +133,7 @@ cmd_pull() {
       docker rmi "$ACR_IMAGE" >/dev/null
       echo "==> PULL_PRUNE_ACR=1: 已移除 ACR 标签（层被 $ref 引用，无损）"
     fi
-  done < <(resolve_refs "$@")
+  done < <(resolve_refs "${refs[@]}")
 }
 
 case "${1:-}" in

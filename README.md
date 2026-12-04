@@ -28,13 +28,21 @@ docker pull / docker run <原镜像名>
 ├── images.txt                          # 镜像清单（唯一数据源，单列源标识）
 ├── config.env                          # 非敏感配置（严禁放密码）
 ├── tool.sh                             # 本地工具：sync / pull
-├── ANALYSIS.md                         # 方案分析（含定稿决策记录）
-└── PRD.md                              # 需求文档
+└── docs/
+    ├── ANALYSIS.md                     # 方案分析（含定稿决策记录）
+    └── PRD.md                          # 需求文档
 ```
 
 ## 快速上手
 
 ### 前置条件
+
+**本机准备**（下述命令与 `tool.sh` 的前提，与 tool.sh 头部依赖声明一致）：
+
+- **[gh](https://cli.github.com/)（GitHub CLI）**：第 2 步的 `gh secret set`、`sync`、以及 `pull` 遇到 ACR 缺货时的"先同步再拉取"，都靠它调用 GitHub。安装后执行 `gh auth login`（需能访问本仓库，私有仓库需 `repo` 权限）。仅当 ACR 已含全部所需标签时，纯 `pull` 才用不到 gh
+- **docker**：`pull` 拉取与 `docker tag` 还原必需；并对你的 ACR 实例执行 `docker login`（凭证严禁写入仓库文件，见[配置说明](#配置说明)）
+
+**仓库与远端准备**：
 
 1. 本仓库推到 GitHub（公开/私有均可）
 2. 配置 GitHub Secrets（4 个）：
@@ -46,7 +54,7 @@ docker pull / docker run <原镜像名>
    | `DH_USER` / `DH_PASSWORD` | 可选，Docker Hub 账号（匿名拉取有限流，登录额度更高） |
 
    ```bash
-   gh secret set ACR_USERNAME -R sun-crest/image-sync   # 交互式输入
+   gh secret set ACR_USERNAME -R sun-crest/image-sync   # 交互式输入（需已装 gh；或改用网页 Settings → Secrets 手动添加）
    gh secret set ACR_PASSWORD -R sun-crest/image-sync
    ```
 
@@ -107,9 +115,10 @@ ghco.io/xxx/mysql:9.7.4      # 显式 registry
 - **`invalid username/password`**：`ACR_PASSWORD` 应为「访问凭证」页的 Registry 登录密码，不是阿里云登录密码；用户名填账号全名或 RAM 名，不是命名空间名
 - **`repository not found` / `denied`**：ACR 目标仓库还没在控制台创建
 - **Docker Hub 匿名限流**（`429`/`toomanyrequests`）：配置 `DH_USER`/`DH_PASSWORD` 并重跑
+- **`gh: 未找到命令`**：本机未装 GitHub CLI。`sync` 与 `pull` 的缺货分支会先触发同步，需要安装 `gh` 并 `gh auth login`（见[前置条件·本机准备](#前置条件)）
 - **定时同步**：评审结论不实施（无自动消费者、升级是人的决策、手动成本极低），保持手动触发；详见 [docs/ANALYSIS.md §5.4](docs/ANALYSIS.md)
 
 ## 文档索引
 
-- [ANALYSIS.md](docs/ANALYSIS.md) — 方案设计与定稿决策（命名规范 §4.4、架构策略 §5.5、增量方案 §5.4 待定）
+- [ANALYSIS.md](docs/ANALYSIS.md) — 方案设计与定稿决策（命名规范 §4.4、架构策略 §5.5、增量方案 §5.4 评审结论）
 - [PRD.md](docs/PRD.md) — 需求规格与验收标准

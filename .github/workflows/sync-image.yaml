@@ -4,10 +4,11 @@ name: Sync Docker Images to Aliyun ACR
 # 镜像同步（多源 · 多架构 · 全息前缀自动推导）
 #
 # 触发方式（当前仅手动）：
-#   - Actions 页面 Run workflow：留空 = 同步 images.txt 全部；
-#     填 custom_src = 只同步单个镜像标识（如 elestio/mysql:9.7.4.1）
+#   - Actions 页面 Run workflow：留空 = 同步远程默认分支 images.txt 全部；
+#     填 custom_src = 显式清单（单个镜像标识，或 tool.sh 传入的多行清单）
 #     填 custom_arch = 应急单架构同步（如 amd64）→ 影子 tag（<主tag>-<arch>），不碰主 tag
-#   - 本地 CLI：./tool.sh sync [--arch <架构>] [镜像...]（底层就是触发本 workflow）
+#   - 本地 CLI：./tool.sh sync [--arch <架构>] [镜像...]
+#     （无参时以本地 images.txt 为准：过滤注释后经 custom_src 传入本 workflow 逐行同步——编辑即生效）
 #   ⏸ 定时同步（schedule）：评审结论不实施（docs/ANALYSIS.md §5.4），保持手动触发
 #
 # 配置：
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       custom_src:
-        description: '同步单个镜像标识，例如 elestio/mysql:9.7.4.1（留空则同步 images.txt 全部）'
+        description: '显式清单：单个镜像标识（如 elestio/mysql:9.7.4.1）或 tool.sh 传入的多行清单；留空则同步远程默认分支 images.txt 全部'
         required: false
         type: string
       custom_arch:
@@ -72,7 +73,7 @@ jobs:
 
       # 其他源（ghco.io 等）需要凭证时，仿照上一步追加 skopeo login（secret 自定）
 
-      - name: 同步镜像（清单全量或 custom_src 单个）
+      - name: 同步镜像（显式清单 custom_src 或 images.txt 全量）
         env:
           CUSTOM_SRC: ${{ inputs.custom_src }}
           SYNC_ARCH: ${{ inputs.custom_arch }}
@@ -117,11 +118,14 @@ jobs:
             fi
           }
 
+          # 同步集合: 显式清单优先，否则远程默认分支的 images.txt（页面留空触发）
+          # CUSTOM_SRC 可为多行（tool.sh 无参时传入本地过滤后的清单——以本地为准）
           if [ -n "$CUSTOM_SRC" ]; then
-            sync_one "$CUSTOM_SRC"
+            SRC_LIST="$CUSTOM_SRC"
           else
-            while read -r ref; do
-              [[ -z "$ref" || "$ref" == \#* ]] && continue
-              sync_one "$ref"
-            done < images.txt
+            SRC_LIST="$(cat images.txt)"
           fi
+          while read -r ref; do
+            [[ -z "$ref" || "$ref" == \#* ]] && continue
+            sync_one "$ref"
+          done <<< "$SRC_LIST"

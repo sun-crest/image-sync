@@ -7,6 +7,8 @@
 #                                 # -p: 还原成功后移除 ACR 标签（仅去标签不删层，无损）
 #                                 #     优先级: -p 参数 > 环境变量 PULL_PRUNE_ACR > config.env
 #                                 # --arch: 应急模式，拉影子 tag（<主tag>-<架构>），还原名不变
+#                                 # sync 无参: 以本地 images.txt 为准（编辑即生效）——
+#                                 #   过滤注释后作为显式清单传入 workflow 逐行同步
 #                                 # 注意: 不用 -a（docker/skopeo 语义是 --all 全架构，避免混淆）
 #
 # sync: 触发 GitHub Actions (gh workflow run) 执行 源 registry → 阿里云 ACR
@@ -65,9 +67,17 @@ resolve_refs() { # 参数优先，否则读清单
   if [ $# -gt 0 ]; then printf '%s\n' "$@"; else cat "$LIST"; fi
 }
 
+# 注释过滤（与 workflow 内置规则一致）: trim 行首尾空白（同 bash read 的 IFS 行为），
+# 再跳过空行与 # 开头行；不支持行内注释（workflow 亦不支持，勿用）
+filter_list() {
+  sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -vE '^(#|$)' || true
+}
+
 # 触发一次 workflow run，返回新 run 的 ID
-# 传空串 = 不带 custom_src（跑 images.txt 全量）
+# 传非空（单行镜像 或 多行显式清单）= 经 custom_src 传入（workflow 逐行循环同步）
+# 传空串 = 不带 custom_src（workflow 读远程默认分支 images.txt，留给页面手动触发）
 # arch 非空 = 应急单架构（workflow 推影子 tag）
+# 注: local_txt 传多行时是单个参数（值内换行），gh 原样上传，无需逐行触发
 # 注意: gh workflow run 的输出（含 run URL）必须捕获，否则会泄漏到函数 stdout
 trigger_run() {
   local ref="$1" arch="$2" out id
@@ -114,9 +124,18 @@ cmd_sync() {
     echo "==> 全架构同步 → 主 tag（保真）"
   fi
   if [ ${#refs[@]} -eq 0 ]; then
-    # 无参: 一个 run 处理 images.txt 全量
-    echo "==> 触发清单全量同步..."
-    id="$(trigger_run "" "$arch")" && ids+=("$id") || true
+    # 无参: 以本地 images.txt 为准（编辑即生效）——过滤注释后拼接为显式清单传入
+    # workflow 逐行同步，不依赖云端默认分支清单（本地所见即 CI 所同步）
+    local -a full_list
+    mapfile -t full_list < <(filter_list < "$LIST")
+    if [ ${#full_list[@]} -eq 0 ]; then
+      echo "==> 本地清单为空（images.txt 无有效行，可能全部被注释）: 未触发" >&2
+      return 1
+    fi
+    echo "==> 以本地清单为准（${#full_list[@]} 个镜像）:"
+    printf '    %s\n' "${full_list[@]}"
+    local_txt="$(printf '%s\n' "${full_list[@]}")"
+    id="$(trigger_run "$local_txt" "$arch")" && ids+=("$id") || true
   else
     while read -r ref; do
       [[ -z "$ref" || "$ref" == \#* ]] && continue
